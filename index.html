@@ -1,0 +1,223 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baue deine eigene Firma</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111827;color:white;font-family:Arial}
+header{padding:16px;background:#172033;text-align:center}
+h1{font-size:23px}
+.stats{display:flex;justify-content:space-around;flex-wrap:wrap;gap:7px}
+.stat,.panel{background:#263449;padding:12px;border-radius:12px}
+main{max-width:900px;margin:auto;padding:12px}
+canvas{width:100%;border-radius:12px;touch-action:none}
+.panel{margin-top:12px}
+input,select{width:100%;padding:12px;margin:6px 0 12px;border:0;border-radius:8px}
+button{background:#3985e8;color:white;border:0;border-radius:9px;padding:12px;font-weight:bold}
+.green{background:#159b65}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.controls{display:grid;grid-template-columns:repeat(3,55px);justify-content:center;gap:6px;margin-top:12px}
+.controls button{height:48px;font-size:20px;touch-action:none}
+.empty{visibility:hidden}
+.model{display:inline-block;background:#40516a;padding:10px;border-radius:8px;margin:4px}
+</style>
+</head>
+<body>
+<header>
+<h1>👟 Baue deine eigene Firma</h1>
+<div class="stats">
+<div class="stat">💶 <b id="money">500</b> €</div>
+<div class="stat">📦 <b id="stock">0</b></div>
+<div class="stat">🛍️ <b id="shelf">0</b></div>
+<div class="stat">💰 <b id="sales">0</b></div>
+</div>
+</header>
+<main>
+<canvas id="game" width="900" height="570"></canvas>
+<div class="controls">
+<button class="empty"></button><button data-dir="up">⬆️</button><button class="empty"></button>
+<button data-dir="left">⬅️</button><button data-dir="down">⬇️</button><button data-dir="right">➡️</button>
+</div>
+<section class="panel">
+<h2>🏭 Schuhproduktion</h2>
+<input id="shoeName" placeholder="Name deines Schuhs">
+<select id="shoeColor">
+<option value="#e84b4b">Rot</option>
+<option value="#3479df">Blau</option>
+<option value="#eeeeee">Weiß</option>
+<option value="#252525">Schwarz</option>
+<option value="#28a77b">Grün</option>
+<option value="#e9b33d">Gold</option>
+</select>
+<input id="shoePrice" type="number" value="80" min="10" max="500">
+<button class="green" onclick="createShoe()">Schuhe produzieren (45 €)</button>
+</section>
+<section class="panel">
+<h2>🏬 Geschäft</h2>
+<select id="modelSelect"></select>
+<div class="actions">
+<button onclick="restock()">📦 Regal auffüllen</button>
+<button class="green" onclick="toggleShop()" id="openButton">🔓 Geschäft öffnen</button>
+</div>
+<p id="message">Willkommen in deinem Geschäft!</p>
+</section>
+<section class="panel">
+<h2>👟 Deine Schuhmodelle</h2>
+<div id="models"></div>
+<h2>📊 Unternehmen</h2>
+<p>Kunden: <b id="customers">0</b></p>
+<p>Einnahmen: <b id="earned">0</b> €</p>
+<button onclick="resetGame()">Spiel zurücksetzen</button>
+</section>
+</main>
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+let money=500,sales=0,earned=0,customers=0;
+let inventory=[],shelf=[],models=[],shopOpen=false;
+let player={x:450,y:455},held={};
+
+function msg(t){document.getElementById("message").textContent=t}
+function save(){
+ localStorage.setItem("firmaSave",JSON.stringify({
+ money,sales,earned,customers,inventory,shelf,models,shopOpen
+ }));
+}
+function load(){
+ try{
+ const s=JSON.parse(localStorage.getItem("firmaSave"));
+ if(s){
+ money=s.money;sales=s.sales;earned=s.earned;
+ customers=s.customers;inventory=s.inventory||[];
+ shelf=s.shelf||[];models=s.models||[];
+ shopOpen=s.shopOpen||false;
+ }
+ }catch(e){}
+}
+function update(){
+ document.getElementById("money").textContent=money;
+ document.getElementById("stock").textContent=inventory.reduce((a,b)=>a+b.qty,0);
+ document.getElementById("shelf").textContent=shelf.reduce((a,b)=>a+b.qty,0);
+ document.getElementById("sales").textContent=sales;
+ document.getElementById("customers").textContent=customers;
+ document.getElementById("earned").textContent=earned;
+ document.getElementById("openButton").textContent=shopOpen?"🔒 Schließen":"🔓 Geschäft öffnen";
+ document.getElementById("models").innerHTML=models.map(m=>
+ `<div class="model">👟 ${m.name} · ${m.price} €</div>`).join("")||"Noch keine Schuhe.";
+ const sel=document.getElementById("modelSelect");
+ const old=sel.value;sel.innerHTML="";
+ models.forEach((m,i)=>{
+ let o=document.createElement("option");o.value=i;o.textContent=m.name;sel.appendChild(o);
+ });
+ if(models.length)sel.value=old;
+}
+function createShoe(){
+ const name=document.getElementById("shoeName").value.trim();
+ const color=document.getElementById("shoeColor").value;
+ const price=Number(document.getElementById("shoePrice").value);
+ if(!name||price<10||price>500||!Number.isFinite(price)){msg("Bitte Name und gültigen Preis eingeben.");return}
+ if(money<45){msg("Nicht genug Geld!");return}
+ money-=45;
+ const model={name,color,price};
+ models.push(model);inventory.push({model,qty:3});
+ msg("3 Paar "+name+" produziert!");
+ update();save();
+}
+function restock(){
+ const model=models[Number(document.getElementById("modelSelect").value)];
+ if(!model){msg("Erstelle zuerst Schuhe!");return}
+ const item=inventory.find(x=>x.model.name===model.name);
+ if(!item||item.qty<1){msg("Nicht genug Schuhe im Lager!");return}
+ item.qty--;
+ const existing=shelf.find(x=>x.model.name===model.name);
+ if(existing)existing.qty++;else shelf.push({model,qty:1});
+ msg(model.name+" ins Regal gelegt!");
+ update();save();
+}
+function toggleShop(){
+ if(!models.length){msg("Produziere zuerst Schuhe!");return}
+ shopOpen=!shopOpen;
+ msg(shopOpen?"Geschäft geöffnet!":"Geschäft geschlossen!");
+ update();save();
+}
+function buy(){
+ if(!shopOpen)return;
+ const item=shelf.find(x=>x.qty>0);
+ if(!item)return;
+ item.qty--;money+=item.model.price;
+ earned+=item.model.price;sales++;customers++;
+ msg("Ein Kunde kaufte "+item.model.name+" für "+item.model.price+" €!");
+ update();save();
+}
+function resetGame(){
+ if(!confirm("Spiel wirklich zurücksetzen?"))return;
+ localStorage.removeItem("firmaSave");
+ money=500;sales=0;earned=0;customers=0;
+ inventory=[];shelf=[];models=[];shopOpen=false;
+ update();save();msg("Neues Unternehmen gegründet!");
+}
+function draw(){
+ ctx.clearRect(0,0,900,570);
+ ctx.fillStyle="#c9b99c";ctx.fillRect(0,0,900,570);
+ for(let x=0;x<900;x+=75)for(let y=0;y<570;y+=75){
+ ctx.strokeStyle="#b9a98e";ctx.strokeRect(x,y,75,75);
+ }
+ ctx.fillStyle="#344356";ctx.fillRect(0,0,900,50);
+ ctx.fillStyle="white";ctx.font="bold 20px Arial";
+ ctx.fillText("BAUE DEINE EIGENE FIRMA",275,30);
+ ctx.fillStyle="#8bc2d3";ctx.fillRect(30,65,150,125);
+ for(let r=0;r<3;r++){
+ let y=95+r*125;
+ ctx.fillStyle="#79533b";ctx.fillRect(230,y,420,82);
+ ctx.fillStyle="#d1a16d";ctx.fillRect(230,y+9,420,7);
+ shelf.slice(0,8).forEach((it,j)=>{
+ if(it.qty>0){
+ ctx.fillStyle=it.model.color;
+ ctx.fillRect(245+j*49,y-15,33,20);
+ }
+ });
+ ctx.fillStyle="white";ctx.fillText("REGAL "+(r+1),665,y+35);
+ }
+ ctx.fillStyle="#72503c";ctx.fillRect(720,390,145,90);
+ ctx.fillStyle="#344356";ctx.fillRect(735,365,115,35);
+ ctx.fillStyle="white";ctx.fillText("KASSE",753,388);
+ ctx.fillStyle="#516b57";ctx.fillRect(370,525,160,45);
+ ctx.fillStyle="white";ctx.fillText("EINGANG",397,555);
+ if(shopOpen){
+ for(let i=0;i<Math.min(3,Math.max(1,customers%4));i++){
+ ctx.fillStyle="#e8b28e";ctx.beginPath();
+ ctx.arc(70+i*90,290,14,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=["#3b78aa","#a44c60","#4d886c"][i];
+ ctx.fillRect(58+i*90,305,24,38);
+ }
+ }
+ ctx.fillStyle="#f1c49b";ctx.beginPath();
+ ctx.arc(player.x,player.y,15,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#326ac1";ctx.fillRect(player.x-12,player.y+13,24,34);
+ requestAnimationFrame(draw);
+}
+function move(){
+ let dx=0,dy=0;
+ if(held.up)dy--;if(held.down)dy++;
+ if(held.left)dx--;if(held.right)dx++;
+ if(dx||dy){
+ let l=Math.hypot(dx,dy);
+ player.x=Math.max(25,Math.min(875,player.x+dx/l*3));
+ player.y=Math.max(75,Math.min(490,player.y+dy/l*3));
+ }
+ requestAnimationFrame(move);
+}
+document.querySelectorAll("[data-dir]").forEach(b=>{
+ const d=b.dataset.dir;
+ b.addEventListener("pointerdown",e=>{e.preventDefault();held[d]=true});
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>
+ b.addEventListener(ev,()=>held[d]=false));
+});
+load();update();draw();move();
+setInterval(buy,4500);
+</script>
+</body>
+</html>
