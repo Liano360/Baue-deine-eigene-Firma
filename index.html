@@ -1,0 +1,480 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Baue deine eigene Firma</title>
+<style>
+*{box-sizing:border-box}
+html,body{
+ margin:0;width:100%;height:100%;height:100dvh;
+ overflow:hidden;background:#9bc5e8;
+ font-family:Arial,sans-serif;touch-action:none;
+}
+canvas{
+ position:fixed;inset:0;
+ display:block;width:100%;height:100%;
+}
+#ui{position:fixed;inset:0;pointer-events:none;z-index:5}
+#joystick{
+ position:absolute;left:12px;bottom:max(15px,env(safe-area-inset-bottom));
+ width:180px;height:180px;border-radius:50%;
+ background:#ffffff20;border:2px solid #ffffff70;
+ pointer-events:auto;touch-action:none;
+}
+#stick{
+ position:absolute;left:55px;top:55px;
+ width:66px;height:66px;border-radius:50%;
+ background:#ffffffbb;border:2px solid white;
+ box-shadow:0 2px 10px #0003;
+}
+#interact{
+ position:absolute;right:22px;bottom:max(30px,env(safe-area-inset-bottom));
+ width:86px;height:86px;border-radius:50%;
+ border:2px solid #ffffffaa;background:#dcecff55;
+ color:white;backdrop-filter:blur(5px);
+ pointer-events:auto;touch-action:none;
+}
+#interact svg{
+ width:48px;height:48px;fill:none;stroke:white;
+ stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;
+}
+#hint{
+ position:absolute;top:max(15px,env(safe-area-inset-top));
+ left:50%;transform:translateX(-50%);
+ color:white;background:#0007;padding:9px 14px;
+ border-radius:12px;font-size:13px;text-align:center;
+ white-space:nowrap;
+}
+#status{
+ position:absolute;top:max(55px,calc(env(safe-area-inset-top) + 45px));
+ left:50%;transform:translateX(-50%);
+ color:white;background:#0007;padding:7px 12px;
+ border-radius:10px;font-size:12px;
+}
+#crosshair{
+ position:absolute;left:50%;top:50%;
+ transform:translate(-50%,-50%);
+ width:7px;height:7px;border-radius:50%;
+ background:white;border:1px solid #333;
+ box-shadow:0 0 3px #000;
+}
+</style>
+</head>
+<body>
+<div id="ui">
+ <div id="hint">Bewege dich mit dem Joystick oder wische über den Bildschirm</div>
+ <div id="status">Laden geschlossen</div>
+ <div id="crosshair"></div>
+ <div id="joystick"><div id="stick"></div></div>
+ <button id="interact" aria-label="Interagieren">
+  <svg viewBox="0 0 48 48">
+   <path d="M17 24V12a3 3 0 0 1 6 0v10-13a3 3 0 0 1 6 0v13-10a3 3 0 0 1 6 0v13-6a3 3 0 0 1 6 0v12c0 8-5 13-13 13h-4c-5 0-8-3-11-7l-6-8a3.5 3.5 0 0 1 5-5z"/>
+  </svg>
+ </button>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9bc5e8);
+scene.fog=new THREE.Fog(0x9bc5e8,35,85);
+
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,150);
+camera.position.set(0,1.7,5);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x657080,2));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);
+sun.position.set(-8,15,8);
+sun.castShadow=true;
+scene.add(sun);
+
+const mat=(color,roughness=.8,metalness=0,transparent=false,opacity=1)=>new THREE.MeshStandardMaterial({color,roughness,metalness,transparent,opacity});
+const floorMat=mat(0xc9c3b8);
+const wallMat=mat(0xe8e3d9);
+const darkMat=mat(0x343b45);
+const glassMat=mat(0x9ed9ed,.15,.1,true,.28);
+const metalMat=mat(0x454b50,.4,.7);
+const woodMat=mat(0x9b6840);
+const whiteMat=mat(0xf5f2e9);
+const redMat=mat(0xb92f2f);
+const greenMat=mat(0x4c8b55);
+
+function box(w,h,d,x,y,z,material,cast=true){
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+ m.position.set(x,y,z);
+ m.castShadow=cast;m.receiveShadow=true;
+ scene.add(m);return m;
+}
+function cylinder(rt,rb,h,x,y,z,material){
+ const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,12),material);
+ m.position.set(x,y,z);m.castShadow=true;scene.add(m);return m;
+}
+
+// Ladenboden und Wände
+box(22,.3,22,0,-.2,0,floorMat);
+box(22,6,.35,0,3,-11,wallMat);
+box(.35,6,22,-11,3,0,wallMat);
+box(.35,6,22,11,3,0,wallMat);
+box(22,.3,22,0,6,0,wallMat);
+
+// Rückwand-Deko
+box(8,2.1,.15,0,3.8,-10.78,mat(0xddd4c6));
+box(5,.12,.2,0,4.8,-10.6,woodMat);
+
+// Regale
+function shelf(x,z){
+ box(3,.16,.8,x,1,z,woodMat);
+ box(3,.16,.8,x,2.2,z,woodMat);
+ box(3,.16,.8,x,3.4,z,woodMat);
+ box(.12,3,.75,x-1.45,2.1,z,metalMat);
+ box(.12,3,.75,x+1.45,2.1,z,metalMat);
+}
+shelf(-7,-5);shelf(7,-5);
+shelf(-7,1);shelf(7,1);
+
+// Schuhe auf Regalen
+function shoe(x,y,z,color){
+ const body=new THREE.Mesh(new THREE.BoxGeometry(.8,.22,.35),mat(color));
+ body.position.set(x,y,z);body.rotation.y=.12;
+ scene.add(body);
+ const sole=new THREE.Mesh(new THREE.BoxGeometry(.84,.07,.38),whiteMat);
+ sole.position.set(x,y-.13,z);scene.add(sole);
+}
+for(let row=0;row<3;row++){
+ for(let i=0;i<4;i++){
+  shoe(-8+i*.85,1.35+row*1.2,-5.35,0x252a30);
+  shoe(6+i*.85,1.35+row*1.2,-5.35,0xeeeeea);
+  shoe(-8+i*.85,1.35+row*1.2,.65,0x9d4b32);
+  shoe(6+i*.85,1.35+row*1.2,.65,0x283e63);
+ }
+}
+
+// Verkaufstheke und Kasse
+box(3,1.2,1.2,-5,0.6,7,woodMat);
+box(1.1,.12,.8,-5,1.3,7,metalMat);
+box(.6,.4,.5,-5,1.55,7,mat(0x222222));
+box(.8,.08,.6,-5,1.8,7,mat(0x222222));
+
+// Arbeitstisch
+box(3,.15,1.4,5,1,7,woodMat);
+for(const x of [3.7,6.3])
+ for(const z of [6.5,7.5])
+  box(.12,1,.12,x,.5,z,metalMat);
+
+// Große Glasfront
+box(22,.3,.7,0,0,10.8,darkMat);
+box(22,.3,.7,0,5.9,10.8,darkMat);
+box(.35,6,.5,-10.8,3,10.8,darkMat);
+box(.35,6,.5,10.8,3,10.8,darkMat);
+
+const leftGlass=box(8.7,5.5,.12,-6.25,3,10.7,glassMat,false);
+const rightGlass=box(8.7,5.5,.12,6.25,3,10.7,glassMat,false);
+
+// Schiebetüren
+const doorLeft=box(1.65,5.5,.12,-.82,3,10.65,glassMat,false);
+const doorRight=box(1.65,5.5,.12,.82,3,10.65,glassMat,false);
+const doorLeftFrame=box(.07,5.5,.16,-1.645,3,10.55,metalMat);
+const doorRightFrame=box(.07,5.5,.16,1.645,3,10.55,metalMat);
+
+let shopOpen=false;
+let doorTarget=false;
+
+// Hängeschild
+const signX=3.0;
+const signZ=10.35;
+const signFrame=box(1.75,.95,.16,signX,2.65,signZ,redMat);
+
+const signCanvas=document.createElement('canvas');
+signCanvas.width=512;
+signCanvas.height=256;
+const signCtx=signCanvas.getContext('2d');
+
+const signTexture=new THREE.CanvasTexture(signCanvas);
+signTexture.colorSpace=THREE.SRGBColorSpace;
+
+const signMaterial=new THREE.MeshBasicMaterial({map:signTexture,side:THREE.DoubleSide});
+
+const signFront=new THREE.Mesh(new THREE.PlaneGeometry(1.62,.82),signMaterial);
+signFront.position.set(signX,2.65,signZ-.09);
+scene.add(signFront);
+
+const signBack=new THREE.Mesh(new THREE.PlaneGeometry(1.62,.82),signMaterial);
+signBack.position.set(signX,2.65,signZ+.09);
+signBack.rotation.y=Math.PI;
+scene.add(signBack);
+
+function updateSign(){
+ signCtx.fillStyle=shopOpen?'#168044':'#a52b2b';
+ signCtx.fillRect(0,0,512,256);
+ signCtx.strokeStyle='white';
+ signCtx.lineWidth=15;
+ signCtx.strokeRect(10,10,492,236);
+ signCtx.fillStyle='white';
+ signCtx.textAlign='center';
+ signCtx.textBaseline='middle';
+ signCtx.font='bold 54px Arial';
+ signCtx.fillText(shopOpen?'GEÖFFNET':'GESCHLOSSEN',256,128);
+ signTexture.needsUpdate=true;
+}
+
+const ropeLength=2.85;
+const ropeTop=5.85;
+const ropeCenter=ropeTop-ropeLength/2;
+cylinder(.025,.025,ropeLength,signX-.55,ropeCenter,signZ,metalMat);
+cylinder(.025,.025,ropeLength,signX+.55,ropeCenter,signZ,metalMat);
+box(.13,.12,.16,signX-.55,5.85,signZ,metalMat);
+box(.13,.12,.16,signX+.55,5.85,signZ,metalMat);
+
+updateSign();
+
+// Außenwelt
+box(200,.2,100,0,-.35,40,mat(0x7d9b62));
+box(100,.25,40,0,-.15,27,mat(0xb9b8b2));
+box(100,.3,18,0,-.05,43,mat(0x35383c));
+box(100,.3,1,0,.05,34,mat(0xe1dfd7));
+box(100,.3,1,0,.05,52,mat(0xe1dfd7));
+
+for(let x=-45;x<50;x+=8){
+ box(3,.04,.22,x,.13,43,whiteMat,false);
+}
+
+// Häuser außen
+function house(x,z,color){
+ box(10,9,9,x,4.5,z,mat(color));
+ box(10.5,.5,9.5,x,9.25,z,mat(0x4a4240));
+ for(const side of [-1,1]){
+  for(let y=3;y<=7;y+=3){
+   box(1.5,1.7,.12,x+side*2.7,y,z+4.57,mat(0x9ac9df));
+   box(1.5,1.7,.12,x+side*2.7,y,z+4.48,metalMat);
+  }
+ }
+ box(1.6,3,.15,x,1.5,z+4.55,woodMat);
+}
+house(-18,24,0xd4c4a8);
+house(18,24,0xd5d9df);
+house(-31,34,0xb8c9d5);
+house(31,34,0xd8c1ad);
+
+// Laternen
+for(const x of [-12,12,-27,27]){
+ cylinder(.12,.18,5,x,2.5,32,metalMat);
+ box(.8,.15,.35,x,5,32,mat(0xffedb5));
+}
+
+// Pflanzen
+for(const x of [-9,9,-15,15]){
+ cylinder(.5,.7,.5,x,.25,16,mat(0x74513c));
+ const bush=new THREE.Mesh(new THREE.SphereGeometry(.9,12,10),greenMat);
+ bush.position.set(x,1,16);scene.add(bush);
+}
+
+// Schild- und Türinteraktion
+function setShopOpen(value){
+ shopOpen=value;
+ doorTarget=value;
+ document.getElementById('status').textContent=
+  value?'Laden geöffnet':'Laden geschlossen';
+ signFrame.material=value?greenMat:redMat;
+ updateSign();
+}
+function toggleShop(){
+ setShopOpen(!shopOpen);
+}
+document.getElementById('interact').addEventListener('click',toggleShop);
+
+// Bewegung und Joystick
+let moveX=0,moveY=0;
+const joystick=document.getElementById('joystick');
+const stick=document.getElementById('stick');
+let joyActive=false;
+let joyId=null;
+
+joystick.addEventListener('pointerdown',e=>{
+ e.preventDefault();
+ joyActive=true;
+ joyId=e.pointerId;
+ joystick.setPointerCapture(e.pointerId);
+ updateJoy(e);
+});
+joystick.addEventListener('pointermove',e=>{
+ if(joyActive&&e.pointerId===joyId)updateJoy(e);
+});
+
+function updateJoy(e){
+ const r=joystick.getBoundingClientRect();
+ const dx=e.clientX-(r.left+r.width/2);
+ const dy=e.clientY-(r.top+r.height/2);
+ const len=Math.hypot(dx,dy),max=58;
+ const scale=Math.min(1,max/(len||1));
+ const x=dx*scale,y=dy*scale;
+ stick.style.transform=`translate(${x}px,${y}px)`;
+ moveX=x/max;
+ moveY=y/max;
+}
+
+function stopJoy(){
+ joyActive=false;
+ moveX=0;
+ moveY=0;
+ stick.style.transform='translate(0,0)';
+}
+joystick.addEventListener('pointerup',stopJoy);
+joystick.addEventListener('pointercancel',stopJoy);
+joystick.addEventListener('lostpointercapture',stopJoy);
+
+// Kamera
+let yaw=0;
+let pitch=0;
+let swipe=false;
+let lastX=0;
+let lastY=0;
+let swipeId=null;
+
+renderer.domElement.addEventListener('pointerdown',e=>{
+ if(e.clientX<innerWidth*.35)return;
+ swipe=true;
+ swipeId=e.pointerId;
+ lastX=e.clientX;
+ lastY=e.clientY;
+ renderer.domElement.setPointerCapture(e.pointerId);
+});
+
+renderer.domElement.addEventListener('pointermove',e=>{
+ if(!swipe||e.pointerId!==swipeId)return;
+ const dx=e.clientX-lastX;
+ const dy=e.clientY-lastY;
+ yaw-=dx*.008;
+ pitch-=dy*.007;
+ pitch=Math.max(-1.15,Math.min(1.15,pitch));
+ lastX=e.clientX;
+ lastY=e.clientY;
+});
+
+function stopSwipe(){
+ swipe=false;
+ swipeId=null;
+}
+renderer.domElement.addEventListener('pointerup',stopSwipe);
+renderer.domElement.addEventListener('pointercancel',stopSwipe);
+
+// Möbel-Kollisionen
+// Alle Werte beschreiben die Grundfläche der Möbel.
+const obstacles=[
+ // Regale
+ {minX:-8.5,maxX:-5.5,minZ:-5.5,maxZ:-4.5},
+ {minX:5.5,maxX:8.5,minZ:-5.5,maxZ:-4.5},
+ {minX:-8.5,maxX:-5.5,minZ:.5,maxZ:1.5},
+ {minX:5.5,maxX:8.5,minZ:.5,maxZ:1.5},
+
+ // Verkaufstheke
+ {minX:-6.65,maxX:-3.35,minZ:6.25,maxZ:7.75},
+
+ // Arbeitstisch
+ {minX:3.35,maxX:6.65,minZ:6.15,maxZ:7.85},
+
+ // Pflanzenkübel
+ {minX:-9.8,maxX:-8.2,minZ:15.2,maxZ:16.8},
+ {minX:8.2,maxX:9.8,minZ:15.2,maxZ:16.8},
+ {minX:-15.8,maxX:-14.2,minZ:15.2,maxZ:16.8},
+ {minX:14.2,maxX:15.8,minZ:15.2,maxZ:16.8}
+];
+
+const playerRadius=.38;
+
+function collides(x,z){
+ for(const o of obstacles){
+  const closestX=THREE.MathUtils.clamp(x,o.minX,o.maxX);
+  const closestZ=THREE.MathUtils.clamp(z,o.minZ,o.maxZ);
+  const dx=x-closestX;
+  const dz=z-closestZ;
+  if(dx*dx+dz*dz<playerRadius*playerRadius)return true;
+ }
+ return false;
+}
+
+// Bewegung mit separater X- und Z-Kollision
+function movePlayer(dx,dz){
+ const oldX=camera.position.x;
+ const oldZ=camera.position.z;
+
+ let nextX=oldX+dx;
+ let nextZ=oldZ+dz;
+
+ nextX=THREE.MathUtils.clamp(nextX,-9.8,9.8);
+ nextZ=THREE.MathUtils.clamp(nextZ,-9.5,34);
+
+ // Eingang nur bei geöffnetem Laden passieren
+ if(nextZ>10.15){
+  const inDoorway=Math.abs(nextX)<1.25;
+  if(!shopOpen||!inDoorway)nextZ=10.15;
+ }
+
+ // X-Bewegung prüfen
+ if(!collides(nextX,oldZ)){
+  camera.position.x=nextX;
+ }
+
+ // Z-Bewegung prüfen
+ if(!collides(camera.position.x,nextZ)){
+  camera.position.z=nextZ;
+ }
+}
+
+// Animation
+const clock=new THREE.Clock();
+
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.05);
+
+ camera.rotation.order='YXZ';
+ camera.rotation.y=yaw;
+ camera.rotation.x=pitch;
+
+ const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+ const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+ const speed=5*dt;
+
+ const dx=forward.x*(-moveY*speed)+right.x*(moveX*speed);
+ const dz=forward.z*(-moveY*speed)+right.z*(moveX*speed);
+
+ movePlayer(dx,dz);
+
+ camera.position.y=1.7;
+
+ // Schiebetüren
+ const gap=doorTarget?2.45:.82;
+
+ doorLeft.position.x+=(-gap-doorLeft.position.x)*Math.min(1,dt*5);
+ doorRight.position.x+=(gap-doorRight.position.x)*Math.min(1,dt*5);
+
+ doorLeftFrame.position.x=doorLeft.position.x-.825;
+ doorRightFrame.position.x=doorRight.position.x+.825;
+
+ renderer.render(scene,camera);
+}
+animate();
+
+// Bildschirmgröße
+function resizeGame(){
+ const width=window.innerWidth;
+ const height=window.innerHeight;
+ camera.aspect=width/height;
+ camera.updateProjectionMatrix();
+ renderer.setSize(width,height);
+}
+addEventListener('resize',resizeGame);
+addEventListener('orientationchange',()=>setTimeout(resizeGame,200));
+</script>
+</body>
+</html>
