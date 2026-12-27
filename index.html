@@ -1,0 +1,270 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Baue deine eigene Firma</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#171c25;color:white;font-family:Arial,sans-serif;touch-action:none}
+#game{position:fixed;inset:0;display:flex;flex-direction:column;background:#202733}
+header{height:58px;flex-shrink:0;background:#111720;display:flex;align-items:center;justify-content:space-between;padding:0 14px;gap:8px;z-index:2}
+.logo{font-weight:900;font-size:16px}
+.stats{display:flex;gap:12px;font-size:13px;font-weight:bold}
+#scene{position:relative;flex:1;min-height:0;overflow:hidden;background:#b9b3a5}
+canvas{width:100%;height:100%;display:block}
+nav{height:76px;flex-shrink:0;background:#111720;display:flex;justify-content:space-around;align-items:center;padding:5px;gap:5px;z-index:2}
+nav button{flex:1;height:58px;border:0;border-radius:12px;background:#283344;color:white;font-size:12px;font-weight:bold}
+nav button:active{background:#526b8b}
+#modal{position:absolute;inset:0;background:#0009;display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
+.panel{width:min(440px,100%);max-height:90%;overflow:auto;background:#202a39;border:1px solid #53647b;border-radius:18px;padding:18px;box-shadow:0 15px 50px #0009;touch-action:pan-y}
+.panel h2{margin:0 0 15px}
+.panel input,.panel select{width:100%;padding:12px;margin:6px 0 12px;border:0;border-radius:8px;background:#111923;color:white;font-size:16px}
+.panel button{padding:12px;border:0;border-radius:9px;background:#4778b8;color:white;font-weight:bold;margin:4px}
+.panel .close{background:#596273}
+.panel .wide{width:100%;margin:7px 0}
+#toast{position:absolute;top:15px;left:50%;transform:translateX(-50%);background:#111c;color:white;padding:11px 18px;border-radius:20px;display:none;z-index:3;font-size:13px;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="game">
+<header>
+ <div class="logo">👟 MEIN SCHUHLADEN</div>
+ <div class="stats">
+  <span id="money">💶 1.000 €</span>
+  <span id="day">Tag 1</span>
+ </div>
+</header>
+<div id="scene">
+ <canvas id="canvas"></canvas>
+ <div id="toast"></div>
+ <div id="modal">
+  <div class="panel" id="panel"></div>
+ </div>
+</div>
+<nav>
+ <button onclick="openDesign()">🎨<br>Schuhe designen</button>
+ <button onclick="openStock()">📦<br>Lager</button>
+ <button onclick="openShop()">🏪<br>Shop</button>
+ <button onclick="openStats()">📊<br>Statistik</button>
+</nav>
+</div>
+<script>
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+let money=1000,day=1,stock=8,sold=0,price=75;
+let shoes=[];
+let customers=[];
+let player={x:0.5,y:0.73};
+let keys={};
+let moving=false;
+let last=0;
+
+function resize(){
+ const r=canvas.getBoundingClientRect();
+ canvas.width=Math.max(1,Math.floor(r.width*devicePixelRatio));
+ canvas.height=Math.max(1,Math.floor(r.height*devicePixelRatio));
+}
+window.addEventListener("resize",resize);
+resize();
+
+function rect(x,y,w,h,color){
+ ctx.fillStyle=color;ctx.fillRect(x,y,w,h);
+}
+function text(t,x,y,size,color="#222",align="center"){
+ ctx.fillStyle=color;ctx.font=`bold ${size}px Arial`;ctx.textAlign=align;ctx.fillText(t,x,y);
+}
+function draw(){
+ const w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);
+ ctx.save();
+ // Boden
+ rect(0,0,w,h,"#c9c1b2");
+ const tile= Math.max(35,w/12);
+ for(let y=0;y<h;y+=tile){
+  for(let x=0;x<w;x+=tile){
+   ctx.strokeStyle="#b6ad9e";ctx.lineWidth=1;
+   ctx.strokeRect(x,y,tile,tile);
+  }
+ }
+ // Wände
+ rect(0,0,w,h*.07,"#424b59");
+ rect(0,0,w*.035,h,"#424b59");
+ rect(w*.965,0,w*.035,h,"#424b59");
+ // Schaufenster
+ rect(w*.08,h*.035,w*.22,h*.035,"#8ed0e0");
+ rect(w*.70,h*.035,w*.22,h*.035,"#8ed0e0");
+ // Teppich
+ rect(w*.31,h*.29,w*.38,h*.46,"#a18b72");
+ rect(w*.325,h*.305,w*.35,h*.43,"#c1aa8d");
+ // Regale
+ drawShelf(w*.09,h*.18,w*.22,h*.15);
+ drawShelf(w*.69,h*.18,w*.22,h*.15);
+ drawShelf(w*.09,h*.57,w*.22,h*.15);
+ drawShelf(w*.69,h*.57,w*.22,h*.15);
+ // Kasse
+ rect(w*.38,h*.08,w*.24,h*.10,"#594635");
+ rect(w*.40,h*.09,w*.20,h*.07,"#927453");
+ rect(w*.46,h*.07,w*.08,h*.035,"#293a43");
+ text("KASSE",w*.5,h*.165,Math.max(10,w*.018),"#fff");
+ // Eingang
+ rect(w*.43,h*.88,w*.14,h*.12,"#8b6549");
+ rect(w*.445,h*.89,w*.11,h*.09,"#b58a62");
+ text("EINGANG",w*.5,h*.985,Math.max(9,w*.014),"#fff");
+ // Schuhe auf Regalen
+ for(let i=0;i<Math.min(stock,8);i++){
+  let x=w*.12+(i%4)*w*.045;
+  let y=h*.215+Math.floor(i/4)*h*.055;
+  drawShoe(x,y,w*.027);
+ }
+ for(let i=0;i<4;i++){
+  drawShoe(w*.72+(i%2)*w*.075,h*.22+Math.floor(i/2)*h*.065,w*.035);
+ }
+ // Kunden
+ customers.forEach(c=>{
+  ctx.fillStyle="#e1a77f";
+  ctx.beginPath();ctx.arc(c.x*w,c.y*h,w*.018,0,Math.PI*2);ctx.fill();
+  rect(c.x*w-w*.014,c.y*h,w*.028,h*.055,c.color);
+ });
+ // Spieler
+ ctx.fillStyle="#f1c39b";
+ ctx.beginPath();ctx.arc(player.x*w,player.y*h,w*.018,0,Math.PI*2);ctx.fill();
+ rect(player.x*w-w*.016,player.y*h,w*.032,h*.055,"#426fa8");
+ text("DU",player.x*w,player.y*h+h*.075,Math.max(9,w*.013),"#17202b");
+ ctx.restore();
+}
+function drawShelf(x,y,w,h){
+ rect(x,y,w,h,"#684b35");
+ rect(x+4,y+4,w-8,h*.25,"#987451");
+ rect(x+4,y+h*.55,w-8,h*.25,"#987451");
+ rect(x,y+h*.45,w,5,"#4c3527");
+}
+function drawShoe(x,y,s){
+ ctx.fillStyle="#283b53";
+ ctx.beginPath();
+ ctx.ellipse(x,y,s*1.1,s*.45,0,0,Math.PI*2);
+ ctx.fill();
+ ctx.fillStyle="#e9e3d6";
+ ctx.fillRect(x-s*.55,y+s*.28,s*1.1,s*.12);
+}
+function loop(t){
+ let dt=Math.min((t-last)/1000,.04);last=t;
+ if(!document.getElementById("modal").style.display || document.getElementById("modal").style.display==="none"){
+  let speed=dt*.35;
+  if(keys.ArrowUp||keys.w)player.y-=speed;
+  if(keys.ArrowDown||keys.s)player.y+=speed;
+  if(keys.ArrowLeft||keys.a)player.x-=speed;
+  if(keys.ArrowRight||keys.d)player.x+=speed;
+  player.x=Math.max(.07,Math.min(.93,player.x));
+  player.y=Math.max(.10,Math.min(.88,player.y));
+ }
+ draw();
+ requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+window.addEventListener("keydown",e=>{keys[e.key]=true});
+window.addEventListener("keyup",e=>{keys[e.key]=false});
+
+function update(){
+ document.getElementById("money").textContent="💶 "+money.toLocaleString("de-DE")+" €";
+ document.getElementById("day").textContent="Tag "+day;
+}
+function toast(msg){
+ const el=document.getElementById("toast");
+ el.textContent=msg;el.style.display="block";
+ setTimeout(()=>el.style.display="none",1800);
+}
+function show(html){
+ document.getElementById("panel").innerHTML=html;
+ document.getElementById("modal").style.display="flex";
+}
+function closeModal(){document.getElementById("modal").style.display="none"}
+function openDesign(){
+ show(`<h2>🎨 Schuhe designen</h2>
+ <label>Name des Schuhs</label><input id="shoeName" placeholder="z. B. Street Runner">
+ <label>Farbe</label><select id="shoeColor"><option>Schwarz</option><option>Weiß</option><option>Rot</option><option>Blau</option><option>Grün</option></select>
+ <label>Verkaufspreis (€)</label><input id="shoePrice" type="number" value="75" min="1">
+ <button class="wide" onclick="createShoe()">Schuh herstellen</button>
+ <button class="wide close" onclick="closeModal()">Zurück zum Laden</button>`);
+}
+function createShoe(){
+ let name=document.getElementById("shoeName").value.trim()||"Neuer Schuh";
+ let p=Number(document.getElementById("shoePrice").value);
+ if(!Number.isFinite(p)||p<1){toast("Bitte einen gültigen Preis eingeben.");return}
+ if(money<40){toast("Nicht genug Geld für die Herstellung!");return}
+ money-=40;stock+=3;sold= sold;
+ shoes.push({name,color:document.getElementById("shoeColor").value,price:p});
+ price=p;update();closeModal();
+ toast(name+" wurde hergestellt! +3 Paar im Lager");
+}
+function openStock(){
+ show(`<h2>📦 Lager</h2>
+ <p>Schuhe auf Lager: <b>${stock}</b> Paar</p>
+ <p>Herstellung kostet 40 € und bringt 3 Paar.</p>
+ <button class="wide" onclick="makeStock()">3 Paar herstellen – 40 €</button>
+ <button class="wide close" onclick="closeModal()">Schließen</button>`);
+}
+function makeStock(){
+ if(money<40){toast("Du hast nicht genug Geld.");return}
+ money-=40;stock+=3;update();openStock();
+}
+function openShop(){
+ show(`<h2>🏪 Laden verwalten</h2>
+ <p>Dein Laden ist geöffnet. Kunden können Schuhe kaufen.</p>
+ <p>Aktueller Verkaufspreis: <b>${price} €</b></p>
+ <label>Neuer Verkaufspreis (€)</label>
+ <input id="newPrice" type="number" value="${price}">
+ <button class="wide" onclick="changePrice()">Preis ändern</button>
+ <button class="wide close" onclick="closeModal()">Schließen</button>`);
+}
+function changePrice(){
+ let p=Number(document.getElementById("newPrice").value);
+ if(p<1||!Number.isFinite(p)){toast("Ungültiger Preis");return}
+ price=p;closeModal();toast("Preis geändert: "+p+" €");
+}
+function openStats(){
+ show(`<h2>📊 Unternehmen</h2>
+ <p>💶 Kontostand: <b>${money} €</b></p>
+ <p>📦 Lagerbestand: <b>${stock}</b></p>
+ <p>👟 Verkauft: <b>${sold} Paar</b></p>
+ <p>📅 Tag: <b>${day}</b></p>
+ <button class="wide" onclick="nextDay()">Nächsten Tag starten</button>
+ <button class="wide close" onclick="closeModal()">Schließen</button>`);
+}
+function nextDay(){
+ day++;closeModal();
+ toast("Tag "+day+" beginnt!");
+ spawnCustomers();
+ update();
+}
+function spawnCustomers(){
+ for(let i=0;i<3;i++){
+  customers.push({x:.18+i*.3,y:.42,color:["#557b9d","#7c577c","#527b5a"][i]});
+ }
+}
+spawnCustomers();
+setInterval(()=>{
+ if(stock>0 && customers.length>0){
+  stock--;money+=price;sold++;customers.shift();update();
+  toast("Ein Kunde hat Schuhe gekauft! +"+price+" €");
+ }
+},12000);
+
+// Touch-Steuerung: links unten auf dem Spielfeld halten und ziehen
+let touchStart=null;
+canvas.addEventListener("pointerdown",e=>{
+ touchStart={x:e.clientX,y:e.clientY};
+});
+canvas.addEventListener("pointermove",e=>{
+ if(!touchStart||e.buttons===0)return;
+ const dx=e.clientX-touchStart.x,dy=e.clientY-touchStart.y;
+ player.x=Math.max(.07,Math.min(.93,player.x+dx/canvas.clientWidth*.025));
+ player.y=Math.max(.10,Math.min(.88,player.y+dy/canvas.clientHeight*.025));
+ touchStart={x:e.clientX,y:e.clientY};
+});
+canvas.addEventListener("pointerup",()=>touchStart=null);
+update();
+</script>
+</body>
+</html>
